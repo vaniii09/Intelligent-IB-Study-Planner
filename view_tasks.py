@@ -1,4 +1,5 @@
 
+from asyncio import all_tasks
 import tkinter as tk
 from tkinter import ttk, messagebox
 
@@ -8,7 +9,8 @@ from database.database import (
     load_tasks,
     search_tasks,
     delete_task,
-    mark_task_complete
+    mark_task_complete,
+    archive_old_tasks
 )
 
 from edit_task import show_edit_task
@@ -27,6 +29,8 @@ from theme import *
 
 def show_view_tasks(parent, app):
 
+# Automatically archive completed tasks older than 7 days
+    archive_old_tasks()
     # -----------------------------------------------------
     # Main Container
     # -----------------------------------------------------
@@ -173,17 +177,17 @@ def show_view_tasks(parent, app):
 
     total_count = len([
         task for task in all_tasks
-        if len(task) < 10 or not task[9]
+        if not task["archived"]
     ])
 
     pending_count = len([
         task for task in all_tasks
-        if task[7] == 0 and (len(task) < 10 or not task[9])
+        if not task["completed"] and not task["archived"]
     ])
 
     completed_count = len([
         task for task in all_tasks
-        if task[7] == 1 and (len(task) < 10 or not task[9])
+        if task["completed"] and not task["archived"]
     ])
 
     summary_cards = []
@@ -330,9 +334,9 @@ def show_view_tasks(parent, app):
     ).pack(anchor="w", pady=(0, 6))
 
     subjects = sorted(set(
-        task[2]
+        task["subject"]
         for task in all_tasks
-        if len(task) > 2 and task[2]
+        if task["subject"]
     ))
 
     subject_filter = ttk.Combobox(
@@ -549,18 +553,16 @@ def show_view_tasks(parent, app):
         # Create cards
         for task in tasks:
 
-            (
-                task_id,
-                title,
-                subject,
-                task_type,
-                deadline,
-                hours,
-                priority,
-                completed,
-                completed_date,
-                archived
-            ) = task
+            task_id = task["task_id"]
+            title = task["title"]
+            subject = task["subject"]
+            task_type = task["task_type"]
+            deadline = task["deadline"]
+            hours = task["estimated_hours"]
+            priority = task["priority"]
+            completed = task["completed"]
+            completed_date = task["completed_date"]
+            archived = task["archived"]
 
             status = get_deadline_status(
                 deadline,
@@ -862,17 +864,17 @@ def show_view_tasks(parent, app):
 
         active = [
             task for task in current_tasks
-            if len(task) < 10 or not task[9]
+            if not task["archived"]
         ]
 
         pending = [
             task for task in active
-            if task[7] == 0
+            if not task["completed"]
         ]
 
         completed = [
             task for task in active
-            if task[7] == 1
+            if task["completed"]
         ]
 
         summary_cards[0].configure(

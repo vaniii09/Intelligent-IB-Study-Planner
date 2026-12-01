@@ -1,4 +1,12 @@
-
+# Python cache files
 __pycache__/
+**/__pycache__/
 *.py[cod]
-planner_backup.db
+
+# Local database files
+*.db
+
+# Temporary files
+*.log
+.DS_Store
+Thumbs.db

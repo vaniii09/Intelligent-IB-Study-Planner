@@ -1,5 +1,7 @@
 import tkinter as tk
 from tkinter import messagebox
+import math
+from datetime import datetime
 
 from milestones import generate_milestone_tasks
 
@@ -115,18 +117,88 @@ def show_task_page(parent, subjects):
     def save():
 
         title = title_entry.get().strip()
-        subject = subject_box.get()
-        task = task_type.get()
+        subject = subject_box.get().strip()
+        task = task_type.get().strip()
         deadline = deadline_entry.get().strip()
-        hours = hours_entry.get().strip()
+        hours_input = hours_entry.get().strip()
 
-        if not all([title, subject, task, deadline, hours]):
+        # 1. Check that all fields are completed
+
+        if not all([title, subject, task, deadline, hours_input]):
 
             messagebox.showerror(
                 "Error",
                 "Please complete every field."
             )
             return
+
+        # 2. Validate the selected subject
+
+        if subject not in subjects:
+
+            messagebox.showerror(
+                "Error",
+                "Please select a valid subject."
+            )
+            return
+
+        # 3. Validate the task type
+
+        valid_task_types = [
+            "Homework",
+            "Quiz",
+            "Test",
+            "Revision",
+            "IA",
+            "EE",
+            "CAS",
+            "Presentation"
+        ]
+
+        if task not in valid_task_types:
+
+            messagebox.showerror(
+                "Error",
+                "Please select a valid task type."
+            )
+            return
+
+        # 4. Validate the deadline
+
+        try:
+
+            datetime.strptime(
+                deadline,
+                "%Y-%m-%d"
+            )
+
+        except ValueError:
+
+            messagebox.showerror(
+                "Invalid Deadline",
+                "Please enter a valid date in YYYY-MM-DD format."
+            )
+            return
+
+        # 5. Validate estimated hours
+
+        try:
+
+            hours = float(hours_input)
+
+            if not math.isfinite(hours) or hours <= 0:
+
+                raise ValueError
+
+        except ValueError:
+
+            messagebox.showerror(
+                "Invalid Hours",
+                "Estimated hours must be a positive number."
+            )
+            return
+
+        # 6. Calculate priority only after validation
 
         level = get_subject_level(subject)
 
@@ -136,34 +208,44 @@ def show_task_page(parent, subjects):
             level
         )
 
-        save_task(
-            title,
-            subject,
-            task,
-            deadline,
-            hours,
-            priority
-        )
+        # 7. Save the main task
 
-        # Automatically generate milestone tasks
+        try:
 
-        milestones = generate_milestone_tasks(
-            title,
-            subject,
-            task,
-            deadline,
-            hours,
-            level
-        )
+            save_task(
+                title,
+                subject,
+                task,
+                deadline,
+                hours,
+                priority
+            )
 
-        for milestone in milestones:
+            # Generate milestone tasks if applicable
 
-            save_task(*milestone)
+            milestones = generate_milestone_tasks(
+                title,
+                subject,
+                task,
+                deadline,
+                hours,
+                level
+            )
 
-        messagebox.showinfo(
-            "Success",
-            "Task added successfully!"
-        )
+            for milestone in milestones:
+
+                save_task(*milestone)
+
+        except Exception as error:
+
+            messagebox.showerror("Database Error","The task could not be saved.")
+
+            print("Task saving error:", error)
+            return
+
+        messagebox.showinfo("Success","Task added successfully!")
+
+        # Clear the form
 
         title_entry.delete(0, tk.END)
         deadline_entry.delete(0, tk.END)

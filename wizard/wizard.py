@@ -1,7 +1,6 @@
 import tkinter as tk
 from tkinter import messagebox
 
-from dashboard import show_dashboard
 from database.database import (save_subjects, save_availability)
 from wizard.subject_page import create_subject_page
 from wizard.availability_page import create_availability_page
@@ -103,16 +102,33 @@ class SetupWizard:
         print("Levels:", self.selected_levels)
 
     def finish_setup(self):
+        try:
+            # Save subjects
+            save_subjects(
+                self.selected_subjects,
+                self.selected_levels
+            )
 
-        # Save everything
-        save_subjects(
-            self.selected_subjects,
-            self.selected_levels
-        )
+            # Save availability
+            save_availability(
+                self.available_hours
+            )
 
-        save_availability(
-            self.available_hours
-        )
+        except ValueError as error:
+            messagebox.showerror(
+                "Invalid Availability",
+                str(error)
+            )
+            return
+
+        except Exception as error:
+            messagebox.showerror(
+                "Database Error",
+                "Your setup could not be saved. "
+                "Please try again."
+            )
+            print("Setup error:", error)
+            return
 
         print("\n---------- SETUP COMPLETE ----------")
         print(self.selected_subjects)

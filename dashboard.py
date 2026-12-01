@@ -1,15 +1,13 @@
 
+from asyncio import tasks
 import tkinter as tk
 from datetime import datetime
 
 from database.database import (
-    load_subjects,
-    load_availability,
     get_dashboard_statistics,
     load_tasks
 )
-
-from logic import get_priority_label
+from logic import get_priority_label, refresh_task_priorities
 from theme import *
 
 
@@ -208,7 +206,7 @@ def show_dashboard(parent, app):
     # -----------------------------------------------------
     # Load Data
     # -----------------------------------------------------
-
+    refresh_task_priorities()  # Update task priorities based on deadlines and estimated hours
     tasks = load_tasks()
 
     (
@@ -221,10 +219,10 @@ def show_dashboard(parent, app):
 
     today = datetime.today().date()
 
-    # Only incomplete tasks
+    # Only incomplete and non-archived tasks
     pending_list = [
         task for task in tasks
-        if task[7] == 0
+        if task["completed"] == 0 and task["archived"] == 0
     ]
 
     # -----------------------------------------------------
@@ -347,7 +345,7 @@ def show_dashboard(parent, app):
         ("Completed", completed_tasks, "#739B79"),
         ("High priority", sum(
             1 for task in pending_list
-            if task[6] is not None and task[6] >= 8
+            if task["priority"] is not None and task["priority"] >= 8
         ), "#C77979")
     ]
 
@@ -521,7 +519,7 @@ def show_dashboard(parent, app):
 
     def focus_sort_key(task):
 
-        deadline = parse_deadline(task[4])
+        deadline = parse_deadline(task["deadline"])
 
         if deadline is None:
             deadline_group = 5
@@ -539,7 +537,7 @@ def show_dashboard(parent, app):
             else:
                 deadline_group = 4
 
-        priority = task[6] if task[6] is not None else 0
+        priority = task["priority"] if task["priority"] is not None else 0
 
         return deadline_group, -priority
 
@@ -551,16 +549,12 @@ def show_dashboard(parent, app):
 
         for task in pending_list[:3]:
 
-            (
-                task_id,
-                title,
-                subject,
-                task_type,
-                deadline,
-                hours,
-                priority,
-                completed
-            ) = task[:8]
+            task_id = task["task_id"]
+            title = task["title"]
+            subject = task["subject"]
+            deadline = task["deadline"]
+            hours = task["estimated_hours"]
+            priority = task["priority"]
 
             item = tk.Frame(
                 focus,
@@ -737,9 +731,9 @@ def show_dashboard(parent, app):
 
         for task in upcoming_tasks[:5]:
 
-            title = task[1]
-            subject = task[2]
-            deadline = task[4]
+            title = task["title"]
+            subject = task["subject"]
+            deadline = task["deadline"]
 
             item = tk.Frame(
                 upcoming,

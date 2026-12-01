@@ -3,7 +3,27 @@ import tkinter as tk
 from scrollable_frame import ScrollableFrame
 from logic import generate_study_plan
 from theme import *
+from datetime import timedelta
 
+def format_hours(hours):
+
+    total_minutes = round(float(hours) * 60)
+
+    whole_hours, minutes = divmod(total_minutes, 60)
+
+    parts = []
+
+    if whole_hours > 0:
+        unit = "hr" if whole_hours == 1 else "hrs"
+        parts.append(f"{whole_hours}{unit}")
+
+    if minutes > 0:
+        parts.append(f"{minutes}mins")
+
+    if not parts:
+        return "0mins"
+
+    return " ".join(parts)
 
 def show_study_planner(parent):
 
@@ -30,7 +50,7 @@ def show_study_planner(parent):
 
     tk.Label(
         header,
-        text="YOUR WEEK, AT A GLANCE",
+        text="YOUR STUDY TIMELINE",
         font=("Arial", 9, "bold"),
         bg=BACKGROUND,
         fg=PRIMARY
@@ -109,8 +129,10 @@ def show_study_planner(parent):
         ("STUDY DAYS", str(sum(
             1 for sessions in study_plan.values() if sessions
         )), SUBJECT_GREEN),
+
         ("STUDY SESSIONS", str(total_sessions), SUBJECT_BLUE),
-        ("PLANNED HOURS", f"{total_hours:.1f}h", SUBJECT_PURPLE)
+
+        ("PLANNED HOURS", format_hours(total_hours), SUBJECT_PURPLE)
     ]
 
     for col, (label, value, colour) in enumerate(overview_items):
@@ -215,7 +237,7 @@ def show_study_planner(parent):
 
             tk.Label(
                 details,
-                text=f"{remaining:.1f} hours remaining  ·  Due {deadline}",
+                text=f"{format_hours(remaining)} remaining  ·  Due {deadline}",
                 font=FONT_SMALL,
                 bg="#FFF7E8",
                 fg="#9A641D"
@@ -230,7 +252,7 @@ def show_study_planner(parent):
 
     tk.Label(
         section_header,
-        text="Your weekly schedule",
+        text="Your study schedule",
         font=FONT_SUBHEADING,
         bg=SURFACE,
         fg=TEXT
@@ -245,17 +267,8 @@ def show_study_planner(parent):
     ).pack(side="right")
 
     # =========================================
-    # Day cards
+    # Weekly calendar
     # =========================================
-
-    day_colours = [
-        SUBJECT_GREEN,
-        SUBJECT_BLUE,
-        SUBJECT_PURPLE,
-        SUBJECT_YELLOW,
-        SUBJECT_PINK,
-        SUBJECT_ORANGE
-    ]
 
     if not study_plan:
 
@@ -289,172 +302,317 @@ def show_study_planner(parent):
             justify="center"
         ).pack(pady=(8, 0))
 
-    for day_index, (day, sessions) in enumerate(study_plan.items()):
+    else:
 
-        day_card = tk.Frame(
+        # Find the first and last dates in the plan
+
+        first_date = min(study_plan.keys())
+        last_date = max(study_plan.keys())
+
+        first_week = first_date - timedelta(
+            days=first_date.weekday()
+        )
+
+        last_week = last_date - timedelta(
+            days=last_date.weekday()
+        )
+
+        # Store the currently displayed week
+
+        calendar_state = {
+            "week": first_week
+        }
+
+        # Assign consistent colours to subjects
+
+        subject_palette = [
+            SUBJECT_BLUE,
+            SUBJECT_GREEN,
+            SUBJECT_PURPLE,
+            SUBJECT_YELLOW,
+            SUBJECT_PINK,
+            SUBJECT_ORANGE
+        ]
+
+        subject_colours = {}
+
+        for sessions in study_plan.values():
+
+            for _, subject, _ in sessions:
+
+                if subject not in subject_colours:
+
+                    subject_colours[subject] = subject_palette[
+                        len(subject_colours) % len(subject_palette)
+                    ]
+
+        # Calendar heading
+
+        calendar_navigation = tk.Frame(
             content,
+            bg=SURFACE
+        )
+
+        calendar_navigation.pack(
+            fill="x",
+            pady=(0, 15)
+        )
+
+        # Previous week button
+
+        previous_button = tk.Button(
+            calendar_navigation,
+            text="‹ Previous",
+            font=FONT_NORMAL,
             bg=BACKGROUND,
-            highlightbackground=BORDER,
-            highlightthickness=1
-        )
-
-        day_card.pack(fill="x", pady=6)
-
-        # Day heading
-
-        day_header = tk.Frame(
-            day_card,
-            bg=BACKGROUND
-        )
-
-        day_header.pack(fill="x", padx=16, pady=(14, 10))
-
-        day_colour = day_colours[day_index % len(day_colours)]
-
-        day_badge = tk.Label(
-            day_header,
-            text=day.upper(),
-            font=("Arial", 10, "bold"),
-            bg=day_colour,
             fg=TEXT,
-            padx=10,
-            pady=5
+            relief="flat",
+            padx=12,
+            pady=6,
+            cursor="hand2"
         )
 
-        day_badge.pack(side="left")
+        previous_button.pack(side="left")
 
-        session_count = len(sessions)
+        # Current week label
 
-        count_text = (
-            f"{session_count} session"
-            if session_count == 1
-            else f"{session_count} sessions"
+        week_label = tk.Label(
+            calendar_navigation,
+            font=("Arial", 11, "bold"),
+            bg=SURFACE,
+            fg=TEXT
         )
 
-        tk.Label(
-            day_header,
-            text=count_text,
-            font=FONT_SMALL,
+        week_label.pack(side="left", expand=True)
+
+        # Next week button
+
+        next_button = tk.Button(
+            calendar_navigation,
+            text="Next ›",
+            font=FONT_NORMAL,
             bg=BACKGROUND,
-            fg=MUTED
-        ).pack(side="right", anchor="center")
+            fg=TEXT,
+            relief="flat",
+            padx=12,
+            pady=6,
+            cursor="hand2"
+        )
 
-        # Empty day
+        next_button.pack(side="right")
 
-        if not sessions:
+        # Calendar grid container
 
-            empty_day = tk.Frame(
-                day_card,
-                bg=SURFACE,
-                padx=15,
-                pady=15
+        calendar_frame = tk.Frame(
+            content,
+            bg=SURFACE
+        )
+
+        calendar_frame.pack(fill="x")
+
+        for col in range(7):
+
+            calendar_frame.grid_columnconfigure(
+                col,
+                weight=1,
+                uniform="calendar"
             )
 
-            empty_day.pack(
-                fill="x",
-                padx=12,
-                pady=(0, 12)
+        # =====================================
+        # Render the selected week
+        # =====================================
+
+        def render_calendar():
+
+            for widget in calendar_frame.winfo_children():
+                widget.destroy()
+
+            week_start = calendar_state["week"]
+
+            week_end = week_start + timedelta(days=6)
+
+            week_label.config(
+                text=(
+                    f"{week_start.strftime('%d %b')} "
+                    f"– {week_end.strftime('%d %b %Y')}"
+                )
             )
 
-            tk.Label(
-                empty_day,
-                text="A little breathing room",
-                font=("Arial", 10, "bold"),
-                bg=SURFACE,
-                fg=TEXT
-            ).pack(anchor="w")
+            # Enable or disable navigation
 
-            tk.Label(
-                empty_day,
-                text="No study sessions scheduled for this day.",
-                font=FONT_NORMAL,
-                bg=SURFACE,
-                fg=MUTED
-            ).pack(anchor="w", pady=(4, 0))
-
-        # Scheduled sessions
-
-        else:
-
-            sessions_container = tk.Frame(
-                day_card,
-                bg=BACKGROUND
+            previous_button.config(
+                state=(
+                    "disabled"
+                    if week_start <= first_week
+                    else "normal"
+                )
             )
 
-            sessions_container.pack(
-                fill="x",
-                padx=12,
-                pady=(0, 12)
+            next_button.config(
+                state=(
+                    "disabled"
+                    if week_start >= last_week
+                    else "normal"
+                )
             )
 
-            for task_name, subject, hours in sessions:
+            # Create seven day columns
 
-                session_card = tk.Frame(
-                    sessions_container,
-                    bg=SURFACE,
+            for col in range(7):
+
+                current_date = week_start + timedelta(days=col)
+
+                sessions = study_plan.get(current_date)
+
+                day_cell = tk.Frame(
+                    calendar_frame,
+                    bg=BACKGROUND,
                     highlightbackground=BORDER,
                     highlightthickness=1
                 )
 
-                session_card.pack(fill="x", pady=4)
-
-                # Small accent on the left
-
-                accent = tk.Frame(
-                    session_card,
-                    bg=PRIMARY,
-                    width=4
+                day_cell.grid(
+                    row=0,
+                    column=col,
+                    sticky="nsew",
+                    padx=2,
+                    pady=2
                 )
 
-                accent.pack(side="left", fill="y")
+                # Day heading
 
-                session_content = tk.Frame(
-                    session_card,
-                    bg=SURFACE
+                day_heading = tk.Frame(
+                    day_cell,
+                    bg=BACKGROUND
                 )
 
-                session_content.pack(
-                    side="left",
-                    fill="both",
-                    expand=True,
-                    padx=14,
-                    pady=12
+                day_heading.pack(
+                    fill="x",
+                    padx=5,
+                    pady=(10, 7)
                 )
-
-                top_row = tk.Frame(
-                    session_content,
-                    bg=SURFACE
-                )
-
-                top_row.pack(fill="x")
 
                 tk.Label(
-                    top_row,
-                    text=task_name,
-                    font=("Arial", 11, "bold"),
-                    bg=SURFACE,
-                    fg=TEXT,
-                    wraplength=550,
-                    justify="left"
-                ).pack(side="left", anchor="w", fill="x", expand=True)
-
-                tk.Label(
-                    top_row,
-                    text=f"{hours:.1f}h",
-                    font=("Arial", 10, "bold"),
-                    bg=SUBJECT_GREEN,
-                    fg=PRIMARY,
-                    padx=9,
-                    pady=4
-                ).pack(side="right", padx=(10, 0))
-
-                tk.Label(
-                    session_content,
-                    text=subject,
-                    font=FONT_NORMAL,
-                    bg=SURFACE,
+                    day_heading,
+                    text=current_date.strftime("%a").upper(),
+                    font=("Arial", 8, "bold"),
+                    bg=BACKGROUND,
                     fg=MUTED
-                ).pack(anchor="w", pady=(5, 0))
+                ).pack()
+
+                tk.Label(
+                    day_heading,
+                    text=current_date.strftime("%d"),
+                    font=("Arial", 16, "bold"),
+                    bg=BACKGROUND,
+                    fg=TEXT
+                ).pack()
+
+                # Show sessions
+
+                if sessions:
+
+                    for task_name, subject, hours in sessions:
+
+                        colour = subject_colours.get(
+                            subject,
+                            SUBJECT_BLUE
+                        )
+
+                        session_card = tk.Frame(
+                            day_cell,
+                            bg=colour,
+                            padx=5,
+                            pady=7
+                        )
+
+                        session_card.pack(
+                            fill="x",
+                            padx=4,
+                            pady=3
+                        )
+
+                        tk.Label(
+                            session_card,
+                            text=task_name,
+                            font=("Arial", 8, "bold"),
+                            bg=colour,
+                            fg=TEXT,
+                            wraplength=95,
+                            justify="left"
+                        ).pack(anchor="w")
+
+                        tk.Label(
+                            session_card,
+                            text=subject,
+                            font=("Arial", 7),
+                            bg=colour,
+                            fg=TEXT,
+                            wraplength=95,
+                            justify="left"
+                        ).pack(anchor="w", pady=(4, 0))
+
+                        tk.Label(
+                            session_card,
+                            text=format_hours(hours),
+                            font=("Arial", 8, "bold"),
+                            bg=colour,
+                            fg=PRIMARY
+                        ).pack(anchor="w", pady=(4, 0))
+
+                # Empty days within the planning period
+
+                elif sessions is not None:
+
+                    tk.Label(
+                        day_cell,
+                        text="Free day",
+                        font=("Arial", 8, "italic"),
+                        bg=BACKGROUND,
+                        fg=MUTED,
+                        wraplength=90
+                    ).pack(
+                        padx=4,
+                        pady=15
+                    )
+
+                # Dates outside the planning period
+
+                else:
+
+                    tk.Label(
+                        day_cell,
+                        text="—",
+                        font=FONT_SMALL,
+                        bg=BACKGROUND,
+                        fg=MUTED
+                    ).pack(pady=15)
+
+        # =====================================
+        # Navigation commands
+        # =====================================
+
+        def previous_week():
+
+            calendar_state["week"] -= timedelta(days=7)
+
+            render_calendar()
+
+        def next_week():
+
+            calendar_state["week"] += timedelta(days=7)
+
+            render_calendar()
+
+        previous_button.config(
+            command=previous_week
+        )
+
+        next_button.config(
+            command=next_week
+        )
+
+        render_calendar()
 
     # =========================================
     # Footer note

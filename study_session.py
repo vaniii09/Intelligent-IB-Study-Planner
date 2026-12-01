@@ -12,18 +12,13 @@ def open_study_session(parent, task_id):
     if task is None:
         return None
 
-    (
-        task_id,
-        title,
-        subject,
-        task_type,
-        deadline,
-        hours,
-        priority,
-        completed,
-        completed_date,
-        archived
-    ) = task
+    task_id = task["task_id"]
+    title = task["title"]
+    subject = task["subject"]
+    task_type = task["task_type"]
+    deadline = task["deadline"]
+    hours = task["estimated_hours"]
+    priority = task["priority"]
 
     # =====================================================
     # MAIN PAGE
@@ -181,36 +176,7 @@ def open_study_session(parent, task_id):
         side="left",
         padx=15
     )
-    def update_recommended_sessions(*args):
-
-        try:
-
-            study_minutes = int(
-                study_spin.get()
-            )
-
-            recommended = max(
-                1,
-                round((hours * 60) / study_minutes)
-            )
-
-            session_spin.delete(
-                0,
-                "end"
-            )
-
-            session_spin.insert(
-                0,
-                recommended
-            )
-
-            recommendation_label.config(
-                text=f"💡 Recommended: {recommended} session(s)"
-            )
-
-        except ValueError:
-            pass
-        # =====================================================
+    # =====================================================
     # BREAK TIME
     # =====================================================
 

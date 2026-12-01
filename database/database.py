@@ -7,8 +7,13 @@ DATABASE_NAME = "database/planner.db"
 def get_connection():
     """
     Creates and returns a connection to the database.
+    Allows database records to be accessed using column names.
     """
-    return sqlite3.connect(DATABASE_NAME)
+
+    connection = sqlite3.connect(DATABASE_NAME)
+    connection.row_factory = sqlite3.Row
+
+    return connection
 
 
 def create_database():
@@ -122,28 +127,75 @@ def save_subjects(subjects, levels):
 
 def save_availability(availability):
     """
-    Saves study hours for each day.
+    Saves the user's available study hours for each day.
+
+    Validates all values before modifying the database.
     """
 
-    connection = get_connection()
-    cursor = connection.cursor()
+    valid_days = [
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+        "Sunday"
+    ]
 
-    cursor.execute("DELETE FROM Availability")
+    validated_hours = {}
 
-    for day, hours in availability.items():
-        cursor.execute(
-            """
-            INSERT INTO Availability(day, hours)
-            VALUES (?, ?)
-            """,
-            (
-                day,
-                int(hours.get())
+    # Validate all availability values first
+
+    for day in valid_days:
+
+        if day not in availability:
+            raise ValueError(f"Missing availability for {day}.")
+
+        try:
+            hours = int(availability[day].get())
+
+        except (ValueError, TypeError):
+            raise ValueError(
+                f"Availability for {day} must be a whole number."
             )
-        )
 
-    connection.commit()
-    connection.close()
+        if hours < 0 or hours > 12:
+            raise ValueError(
+                f"Availability for {day} must be between 0 and 12."
+            )
+
+        validated_hours[day] = hours
+
+    # Only access the database after validation succeeds
+
+    connection = get_connection()
+
+    try:
+
+        cursor = connection.cursor()
+
+        cursor.execute("DELETE FROM Availability")
+
+        for day, hours in validated_hours.items():
+
+            cursor.execute(
+                """
+                INSERT INTO Availability(day, hours)
+                VALUES (?, ?)
+                """,
+                (day, hours)
+            )
+
+        connection.commit()
+
+    except Exception:
+
+        connection.rollback()
+        raise
+
+    finally:
+
+        connection.close()
 
 
 def load_subjects():
@@ -187,7 +239,7 @@ def get_subject_level(subject):
     connection.close()
 
     if result:
-        return result[0]
+        return result["level"]
 
     return "SL"
 
@@ -316,18 +368,19 @@ def get_dashboard_statistics():
     cursor = connection.cursor()
 
     cursor.execute(
-        "SELECT COUNT(*) FROM Tasks"
+    "SELECT COUNT(*) AS total FROM Tasks"
     )
-    total = cursor.fetchone()[0]
+
+    total = cursor.fetchone()["total"]
 
     cursor.execute(
         """
-        SELECT COUNT(*)
+        SELECT COUNT(*) AS completed
         FROM Tasks
         WHERE completed = 1
         """
     )
-    completed = cursor.fetchone()[0]
+    completed = cursor.fetchone()["completed"]
 
     pending = total - completed
 
@@ -335,7 +388,7 @@ def get_dashboard_statistics():
         """
         SELECT title, priority
         FROM Tasks
-        WHERE completed = 0
+        WHERE completed = 0 AND archived = 0
         ORDER BY priority DESC
         LIMIT 1
         """
@@ -422,17 +475,9 @@ def has_completed_setup():
 
     return count > 0
 
-def update_task(
-    task_id,
-    title,
-    subject,
-    task_type,
-    deadline,
-    estimated_hours,
-    priority
-):
+def update_task(task_id, title, subject, task_type, deadline, hours, priority):
     """
-    Updates an existing task.
+    Updates an existing task in the database.
     """
 
     connection = get_connection()
@@ -455,10 +500,29 @@ def update_task(
             subject,
             task_type,
             deadline,
-            estimated_hours,
+            float(hours),
             priority,
             task_id
         )
+    )
+
+    connection.commit()
+    connection.close()
+def update_task_priority(task_id, priority):
+    """
+    Updates the priority score of an existing task.
+    """
+
+    connection = get_connection()
+    cursor = connection.cursor()
+
+    cursor.execute(
+        """
+        UPDATE Tasks
+        SET priority = ?
+        WHERE task_id = ?
+        """,
+        (priority, task_id)
     )
 
     connection.commit()
@@ -512,6 +576,9 @@ def update_availability(day, hours):
     connection.close() 
 
 def search_tasks(search="", subject="All", status="All", sort="Priority"):
+    """
+    Searches, filters and sorts tasks using their database records.
+    """
 
     tasks = load_tasks()
 
@@ -523,7 +590,7 @@ def search_tasks(search="", subject="All", status="All", sort="Priority"):
 
         tasks = [
             task for task in tasks
-            if not task[9]
+            if not task["archived"]
         ]
 
     # --------------------------------------------------
@@ -534,7 +601,7 @@ def search_tasks(search="", subject="All", status="All", sort="Priority"):
 
         tasks = [
             task for task in tasks
-            if search.lower() in task[1].lower()
+            if search.lower() in task["title"].lower()
         ]
 
     # --------------------------------------------------
@@ -545,7 +612,7 @@ def search_tasks(search="", subject="All", status="All", sort="Priority"):
 
         tasks = [
             task for task in tasks
-            if task[2] == subject
+            if task["subject"] == subject
         ]
 
     # --------------------------------------------------
@@ -556,21 +623,21 @@ def search_tasks(search="", subject="All", status="All", sort="Priority"):
 
         tasks = [
             task for task in tasks
-            if task[7] and not task[9]
+            if task["completed"] and not task["archived"]
         ]
 
     elif status == "Pending":
 
         tasks = [
             task for task in tasks
-            if not task[7] and not task[9]
+            if not task["completed"] and not task["archived"]
         ]
 
     elif status == "Archived":
 
         tasks = [
             task for task in tasks
-            if task[9]
+            if task["archived"]
         ]
 
     # --------------------------------------------------
@@ -580,26 +647,26 @@ def search_tasks(search="", subject="All", status="All", sort="Priority"):
     if sort == "Priority":
 
         tasks.sort(
-            key=lambda x: x[6] if x[6] else 0,
+            key=lambda task: task["priority"] or 0,
             reverse=True
         )
 
     elif sort == "Deadline":
 
         tasks.sort(
-            key=lambda x: x[4]
+            key=lambda task: task["deadline"]
         )
 
     elif sort == "Title":
 
         tasks.sort(
-            key=lambda x: x[1]
+            key=lambda task: task["title"]
         )
 
     elif sort == "Subject":
 
         tasks.sort(
-            key=lambda x: x[2]
+            key=lambda task: task["subject"]
         )
 
     return tasks

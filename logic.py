@@ -1,5 +1,11 @@
 from datetime import datetime, timedelta
-
+import math
+from database.database import (
+    load_tasks,
+    load_availability,
+    get_subject_level,
+    update_task_priority
+)
 
 def calculate_priority(deadline, estimated_hours, level):
     """
@@ -30,169 +36,322 @@ def calculate_priority(deadline, estimated_hours, level):
     ) / days_left
 
     return round(priority, 2)
+def refresh_task_priorities():
+    """
+    Recalculates and updates the priority of all pending tasks
+    using the current date.
+    """
 
-from database.database import (load_tasks, load_availability)
+    tasks = load_tasks()
 
+    for task in tasks:
+
+        task_id = task["task_id"]
+        deadline = task["deadline"]
+        hours = task["estimated_hours"]
+        completed = task["completed"]
+        archived = task["archived"]
+
+        # Only update pending, non-archived tasks
+        if completed or archived:
+            continue
+
+        try:
+            level = get_subject_level(task["subject"])
+
+            new_priority = calculate_priority(deadline, hours, level)
+            
+            update_task_priority(task_id, new_priority)
+
+        except (ValueError, TypeError):
+            continue
+
+from database.database import (
+    load_tasks,
+    load_availability,
+    get_subject_level,
+    update_task_priority
+)
 
 def generate_study_plan():
     """
-    Generates a weekly study plan based on:
-    - task priority
-    - task deadline
-    - estimated study hours
-    - user's daily availability
+    Generates a study plan for at least the next 3 months,
+    extending further if there are tasks with later deadlines.
 
-    Also identifies work that cannot fit before its deadline.
+    Tasks are allocated according to priority, using
+    the user's weekly availability.
+
+    Each task is limited to 1.5 hours per day.
+    Larger tasks are distributed across multiple days.
     """
 
+    # Refresh priorities using the current date
+    refresh_task_priorities()
+
+    # Load availability and tasks
     weekly_hours = get_weekly_hours()
     tasks = load_tasks()
 
     # -------------------------------------------------
-    # Pending tasks only
+    # Identify pending tasks
     # -------------------------------------------------
 
     pending = []
 
     for task in tasks:
 
-        if task[7] == 0:
+        completed = task["completed"]
+        archived = task["archived"]
+
+        if not completed and not archived:
             pending.append(task)
 
+    if not pending:
+        return {}, []
+
     # -------------------------------------------------
-    # Highest priority first
+    # Sort tasks by priority (highest first)
     # -------------------------------------------------
 
     pending.sort(
-        key=lambda task: task[6] if task[6] is not None else 0,
+        key=lambda task: task["priority"] if task["priority"] is not None else 0,
         reverse=True
     )
 
     # -------------------------------------------------
-    # Days
+    # Validate tasks and convert deadlines
     # -------------------------------------------------
-
-    all_days = [
-        "Monday",
-        "Tuesday",
-        "Wednesday",
-        "Thursday",
-        "Friday",
-        "Saturday",
-        "Sunday"
-    ]
 
     today = datetime.today().date()
-    today_index = datetime.today().weekday()
 
-    days = (
-        all_days[today_index:]
-        + all_days[:today_index]
-    )
-
-    # -------------------------------------------------
-    # Empty study plan
-    # -------------------------------------------------
-
-    study_plan = {}
-
-    for day in days:
-        study_plan[day] = []
-
-    # -------------------------------------------------
-    # Unscheduled tasks
-    # -------------------------------------------------
-
+    valid_tasks = []
     unscheduled = []
-
-    # -------------------------------------------------
-    # Schedule tasks
-    # -------------------------------------------------
 
     for task in pending:
 
-        task_name = task[1]
-        subject = task[2]
-        deadline = task[4]
-        hours_needed = float(task[5])
-
-        # ---------------------------------------------
-        # Convert deadline
-        # ---------------------------------------------
+        task_name = task["title"]
+        subject = task["subject"]
+        deadline = task["deadline"]
 
         try:
-
             deadline_date = datetime.strptime(
                 deadline,
                 "%Y-%m-%d"
             ).date()
 
-        except ValueError:
+            hours_needed = float(task["estimated_hours"])
 
-            continue
+            if hours_needed <= 0 or not math.isfinite(hours_needed):
+                raise ValueError
 
-        # ---------------------------------------------
-        # Find valid days
-        # ---------------------------------------------
-
-        valid_days = []
-
-        for day in days:
-
-            day_index = all_days.index(day)
-
-            days_from_today = (
-                day_index - today_index
-            ) % 7
-
-            scheduled_date = (
-                today
-                + timedelta(days=days_from_today)
+            valid_tasks.append(
+                (task, deadline_date, hours_needed)
             )
 
-            if scheduled_date <= deadline_date:
+        except (ValueError, TypeError):
 
-                valid_days.append(day)
+            unscheduled.append(
+                (task_name, subject, task["estimated_hours"], deadline)
+            )
 
-        # ---------------------------------------------
-        # Allocate available time
-        # ---------------------------------------------
+    if not valid_tasks:
+        return {}, unscheduled
+
+    # -------------------------------------------------
+    # Determine calendar end date
+    # -------------------------------------------------
+
+    latest_deadline = max(
+        item[1] for item in valid_tasks
+    )
+
+    minimum_end_date = today + timedelta(days=90)
+
+    end_date = max(
+        minimum_end_date,
+        latest_deadline
+    )
+
+    # -------------------------------------------------
+    # Generate calendar dates and daily availability
+    # -------------------------------------------------
+
+    study_plan = {}
+    daily_capacity = {}
+
+    current_date = today
+
+    while current_date <= end_date:
+
+        day_name = current_date.strftime("%A")
+
+        available_hours = weekly_hours.get(
+            day_name,
+            0
+        )
+
+        study_plan[current_date] = []
+
+        daily_capacity[current_date] = available_hours
+
+        current_date += timedelta(days=1)
+
+    # -------------------------------------------------
+    # Allocate hours to tasks
+    # -------------------------------------------------
+
+    MAX_SESSION_HOURS = 1.5
+
+    for task, deadline_date, hours_needed in valid_tasks:
+
+        task_name = task["title"]
+        subject = task["subject"]
 
         remaining = hours_needed
 
-        for day in valid_days:
+        # Find available days before the deadline
+        eligible_dates = [
+            day for day in study_plan
+            if day <= deadline_date
+            and daily_capacity[day] > 0
+        ]
+
+        if not eligible_dates:
+
+            unscheduled.append(
+                (
+                    task_name,
+                    subject,
+                    round(remaining, 2),
+                    deadline_date.strftime("%Y-%m-%d")
+                )
+            )
+
+            continue
+
+        # Determine the number of sessions required
+        session_count = math.ceil(
+            hours_needed / MAX_SESSION_HOURS
+        )
+
+        # Divide the task into approximately equal sessions
+        session_length = hours_needed / session_count
+
+        # Use the first 80% of available days as the
+        # preferred scheduling period, leaving a buffer
+        planning_days = max(
+            session_count,
+            math.ceil(len(eligible_dates) * 0.8)
+        )
+
+        planning_dates = eligible_dates[:planning_days]
+
+        # Select dates spread across the planning period
+        if session_count == 1:
+
+            target_indices = [0]
+
+        else:
+
+            target_indices = [
+                round(
+                    i * (len(planning_dates) - 1)
+                    / (session_count - 1)
+                )
+                for i in range(session_count)
+            ]
+
+        scheduled_dates = set()
+
+        # -------------------------------------------------
+        # Schedule the initial sessions
+        # -------------------------------------------------
+
+        for target_index in target_indices:
 
             if remaining <= 0:
                 break
 
-            available = weekly_hours.get(
-                day,
-                0
-            )
+            candidate_dates = [
+                day for day in planning_dates
+                if day not in scheduled_dates
+                and daily_capacity[day] > 0
+            ]
 
-            if available <= 0:
-                continue
+            if not candidate_dates:
+                break
 
-            hours_today = min(
-                available,
-                remaining
-            )
-
-            study_plan[day].append(
-                (
-                    task_name,
-                    subject,
-                    hours_today
+            # Choose the available date closest to the target
+            scheduled_date = min(
+                candidate_dates,
+                key=lambda day: abs(
+                    planning_dates.index(day) - target_index
                 )
             )
 
-            weekly_hours[day] -= hours_today
+            hours_today = min(
+                session_length,
+                MAX_SESSION_HOURS,
+                daily_capacity[scheduled_date],
+                remaining
+            )
 
-            remaining -= hours_today
+            if hours_today > 0:
 
-        # ---------------------------------------------
-        # Couldn't fit everything
-        # ---------------------------------------------
+                study_plan[scheduled_date].append(
+                    (
+                        task_name,
+                        subject,
+                        hours_today
+                    )
+                )
+
+                daily_capacity[scheduled_date] -= hours_today
+                remaining -= hours_today
+
+                scheduled_dates.add(scheduled_date)
+
+        # -------------------------------------------------
+        # Allocate any remaining hours
+        # -------------------------------------------------
+
+        if remaining > 0:
+
+            for scheduled_date in eligible_dates:
+
+                if remaining <= 0:
+                    break
+
+                if scheduled_date in scheduled_dates:
+                    continue
+
+                available = daily_capacity[scheduled_date]
+
+                if available <= 0:
+                    continue
+
+                hours_today = min(
+                    MAX_SESSION_HOURS,
+                    available,
+                    remaining
+                )
+
+                study_plan[scheduled_date].append(
+                    (
+                        task_name,
+                        subject,
+                        hours_today
+                    )
+                )
+
+                daily_capacity[scheduled_date] -= hours_today
+                remaining -= hours_today
+
+                scheduled_dates.add(scheduled_date)
+
+        # -------------------------------------------------
+        # Record unscheduled hours
+        # -------------------------------------------------
 
         if remaining > 0:
 
@@ -200,63 +359,12 @@ def generate_study_plan():
                 (
                     task_name,
                     subject,
-                    remaining,
-                    deadline
+                    round(remaining, 2),
+                    deadline_date.strftime("%Y-%m-%d")
                 )
             )
 
     return study_plan, unscheduled
-
-
-def create_schedule():
-
-    tasks = generate_study_plan()
-
-    availability = load_availability()
-
-    schedule = {}
-
-    task_index = 0
-    remaining_hours = 0
-    current_task = None
-
-    for day, available in availability:
-
-        available = int(available)
-
-        schedule[day] = []
-
-        while available > 0 and task_index < len(tasks):
-
-            if current_task is None:
-
-                current_task = tasks[task_index]
-
-                remaining_hours = current_task[5]
-
-            study = min(
-                available,
-                remaining_hours
-            )
-
-            schedule[day].append(
-                (
-                    current_task[1],
-                    study
-                )
-            )
-
-            available -= study
-
-            remaining_hours -= study
-
-            if remaining_hours == 0:
-
-                task_index += 1
-
-                current_task = None
-
-    return schedule
 
 def get_weekly_hours():
     """
@@ -273,8 +381,6 @@ def get_weekly_hours():
         weekly_hours[day] = int(hours)
 
     return weekly_hours
-
-from datetime import datetime
 
 
 def get_deadline_status(deadline, completed):

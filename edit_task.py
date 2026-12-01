@@ -1,6 +1,8 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 
+import math
+from datetime import datetime
 from database.database import (
     get_task,
     load_subjects,
@@ -22,18 +24,12 @@ def show_edit_task(parent, task_id, refresh_callback):
         )
         return
 
-    (
-        task_id,
-        old_title,
-        old_subject,
-        old_task_type,
-        old_deadline,
-        old_hours,
-        old_priority,
-        completed,
-        completed_date,
-        archived
-    ) = task
+    # Access database records using column names
+    old_title = task["title"]
+    old_subject = task["subject"]
+    old_task_type = task["task_type"]
+    old_deadline = task["deadline"]
+    old_hours = task["estimated_hours"]
 
     window = tk.Toplevel(parent)
     window.title("Edit Task")
@@ -162,33 +158,67 @@ def show_edit_task(parent, task_id, refresh_callback):
 
     def save_changes():
 
-        title = title_entry.get()
-        subject = subject_box.get()
-        task_type = task_box.get()
-        deadline = deadline_entry.get()
-        hours = hours_entry.get()
+        title = title_entry.get().strip()
+        subject = subject_box.get().strip()
+        task_type = task_box.get().strip()
+        deadline = deadline_entry.get().strip()
+        hours_input = hours_entry.get().strip()
 
-        if (
-            title == "" or
-            subject == "" or
-            task_type == "" or
-            deadline == "" or
-            hours == ""
-        ):
+        # 1. Check that all fields are completed
+
+        if not all([title, subject, task_type, deadline, hours_input]):
+
             messagebox.showerror(
                 "Error",
                 "Please complete every field."
             )
             return
 
-        try:
-            hours = float(hours)
-        except ValueError:
+        # 2. Validate subject
+
+        if subject not in subjects:
+
             messagebox.showerror(
                 "Error",
-                "Estimated hours must be a number."
+                "Please select a valid subject."
             )
             return
+
+        # 3. Validate deadline
+
+        try:
+
+            datetime.strptime(
+                deadline,
+                "%Y-%m-%d"
+            )
+
+        except ValueError:
+
+            messagebox.showerror(
+                "Invalid Deadline",
+                "Please enter a valid date in YYYY-MM-DD format."
+            )
+            return
+
+        # 4. Validate estimated hours
+
+        try:
+
+            hours = float(hours_input)
+
+            if not math.isfinite(hours) or hours <= 0:
+                raise ValueError
+
+        except ValueError:
+
+            messagebox.showerror(
+                "Invalid Hours",
+                "Estimated hours must be a positive number."
+            )
+            return
+
+        # 5. Calculate updated priority
 
         level = get_subject_level(subject)
 
@@ -198,15 +228,31 @@ def show_edit_task(parent, task_id, refresh_callback):
             level
         )
 
-        update_task(
-            task_id,
-            title,
-            subject,
-            task_type,
-            deadline,
-            hours,
-            priority
-        )
+        # 6. Update database
+
+        try:
+
+            update_task(
+                task_id,
+                title,
+                subject,
+                task_type,
+                deadline,
+                hours,
+                priority
+            )
+
+        except Exception as error:
+
+            messagebox.showerror(
+                "Database Error",
+                "The task could not be updated."
+            )
+
+            print("Task update error:", error)
+            return
+
+        # 7. Confirm successful update
 
         messagebox.showinfo(
             "Success",
