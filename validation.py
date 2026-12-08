@@ -102,8 +102,8 @@ def validate_subject_selection(wizard):
     if group1 != 1:
         return False, "Choose exactly one Group 1 subject."
 
-    if group2 < 1:
-        return False, "Choose at least one Group 2 subject."
+    if group2 != 1:
+        return False, "Choose exactly one Group 2 subject."
 
     if group5 != 1:
         return False, "Choose exactly one Mathematics subject."

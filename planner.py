@@ -1,7 +1,7 @@
 import tkinter as tk
 
 from scrollable_frame import ScrollableFrame
-from logic import generate_study_plan
+from logic import generate_study_plan, get_deadline_status
 from theme import *
 from datetime import timedelta
 
@@ -82,6 +82,21 @@ def show_study_planner(parent):
     # =========================================
 
     study_plan, unscheduled = generate_study_plan()
+
+    # separating overdue tasks from other unscheduled tasks
+
+    overdue_tasks = []
+    other_unscheduled = []
+
+    for task in unscheduled:
+
+        task_name, subject, remaining, deadline = task
+
+        if get_deadline_status(deadline, False) == "overdue":
+            overdue_tasks.append(task)
+
+        else:
+            other_unscheduled.append(task)
 
     # =========================================
     # Main content card
@@ -171,7 +186,8 @@ def show_study_planner(parent):
     # Unscheduled work warning
     # =========================================
 
-    if unscheduled:
+
+    if overdue_tasks or other_unscheduled:
 
         warning_card = tk.Frame(
             content,
@@ -192,56 +208,77 @@ def show_study_planner(parent):
             fg="#9A641D"
         ).pack(anchor="w")
 
-        tk.Label(
-            warning_card,
-            text=(
-                "There may not be enough available study time "
-                "to complete the following tasks before their deadlines."
-            ),
-            font=FONT_NORMAL,
-            bg="#FFF7E8",
-            fg=TEXT,
-            wraplength=700,
-            justify="left"
-        ).pack(anchor="w", pady=(7, 12))
+        # AI assistance: ChatGPT helped identify the issue with overdue
+        # tasks being displayed as unscheduled tasks and discuss a solution.
+        # I implemented and tested the final changes.
+        # Overdue tasks
 
-        for task_name, subject, remaining, deadline in unscheduled:
+        if overdue_tasks:
 
-            item = tk.Frame(
+            tk.Label(
                 warning_card,
-                bg="#FFF7E8"
-            )
-
-            item.pack(fill="x", pady=4)
-
-            tk.Label(
-                item,
-                text="•",
-                font=("Arial", 12, "bold"),
-                bg="#FFF7E8",
-                fg="#B47B2B"
-            ).pack(side="left", anchor="n", padx=(0, 8))
-
-            details = tk.Frame(item, bg="#FFF7E8")
-            details.pack(side="left", fill="x", expand=True)
-
-            tk.Label(
-                details,
-                text=f"{task_name} · {subject}",
+                text="Overdue — reschedule or mark done",
                 font=("Arial", 10, "bold"),
                 bg="#FFF7E8",
-                fg=TEXT,
-                wraplength=650,
-                justify="left"
-            ).pack(anchor="w")
+                fg="#B74735"
+            ).pack(anchor="w", pady=(12, 5))
+
+            for task_name, subject, remaining, deadline in overdue_tasks:
+
+                tk.Label(
+                    warning_card,
+                    text=(
+                        f"•  {task_name} · {subject}\n"
+                        f"    {format_hours(remaining)} remaining  ·  "
+                        f"Due {deadline}"
+                    ),
+                    font=FONT_SMALL,
+                    bg="#FFF7E8",
+                    fg=TEXT,
+                    justify="left",
+                    wraplength=700
+                ).pack(anchor="w", pady=4)
+
+        # Other unscheduled tasks
+
+        if other_unscheduled:
 
             tk.Label(
-                details,
-                text=f"{format_hours(remaining)} remaining  ·  Due {deadline}",
-                font=FONT_SMALL,
+                warning_card,
+                text="Insufficient available study time",
+                font=("Arial", 10, "bold"),
                 bg="#FFF7E8",
                 fg="#9A641D"
-            ).pack(anchor="w", pady=(3, 0))
+            ).pack(anchor="w", pady=(12, 5))
+
+            tk.Label(
+                warning_card,
+                text=(
+                    "There may not be enough available study time "
+                    "to complete the following tasks before their deadlines."
+                ),
+                font=FONT_NORMAL,
+                bg="#FFF7E8",
+                fg=TEXT,
+                wraplength=700,
+                justify="left"
+            ).pack(anchor="w", pady=(0, 8))
+
+            for task_name, subject, remaining, deadline in other_unscheduled:
+
+                tk.Label(
+                    warning_card,
+                    text=(
+                        f"•  {task_name} · {subject}\n"
+                        f"    {format_hours(remaining)} remaining  ·  "
+                        f"Due {deadline}"
+                    ),
+                    font=FONT_SMALL,
+                    bg="#FFF7E8",
+                    fg="#9A641D",
+                    justify="left",
+                    wraplength=700
+                ).pack(anchor="w", pady=4)
 
     # =========================================
     # Weekly schedule heading

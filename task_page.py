@@ -163,7 +163,7 @@ def show_task_page(parent, subjects):
             )
             return
 
-        # 4. Validate the deadline
+               # 4. Validate the deadline
 
         try:
 
@@ -180,24 +180,40 @@ def show_task_page(parent, subjects):
             )
             return
 
+        # 4.1 Warn if the deadline is in the past
+
+        deadline_date = datetime.strptime(
+            deadline,
+            "%Y-%m-%d"
+        ).date()
+
+        if deadline_date < datetime.today().date():
+
+            confirm = messagebox.askyesno(
+                "Past Deadline",
+                "This deadline is in the past. "
+                "The task will be marked as overdue. "
+                "Do you want to continue?"
+            )
+
+            if not confirm:
+                return
+
         # 5. Validate estimated hours
 
         try:
 
             hours = float(hours_input)
 
-            if not math.isfinite(hours) or hours <= 0:
-
-                raise ValueError
-
+            if not math.isfinite(hours) or hours <= 0 or hours > 100:
+                 raise ValueError
         except ValueError:
 
             messagebox.showerror(
                 "Invalid Hours",
-                "Estimated hours must be a positive number."
+                "Estimated hours must be between 0 and no more than 100."
             )
             return
-
         # 6. Calculate priority only after validation
 
         level = get_subject_level(subject)
@@ -208,11 +224,14 @@ def show_task_page(parent, subjects):
             level
         )
 
+        # AI assistance: ChatGPT helped me understand how to link milestone records to their parent task using database IDs.
+        # I adapted and tested the implementation.
         # 7. Save the main task
 
         try:
 
-            save_task(
+            # Save the parent task and retrieve its ID
+            parent_task_id = save_task(
                 title,
                 subject,
                 task,
@@ -222,7 +241,6 @@ def show_task_page(parent, subjects):
             )
 
             # Generate milestone tasks if applicable
-
             milestones = generate_milestone_tasks(
                 title,
                 subject,
@@ -232,18 +250,22 @@ def show_task_page(parent, subjects):
                 level
             )
 
+            # Save each milestone with its parent task ID
             for milestone in milestones:
 
-                save_task(*milestone)
+                save_task(
+                    *milestone,
+                    parent_task_id=parent_task_id
+                )
 
         except Exception as error:
 
-            messagebox.showerror("Database Error","The task could not be saved.")
+            messagebox.showerror("Database Error", "The task could not be saved.")
 
             print("Task saving error:", error)
             return
 
-        messagebox.showinfo("Success","Task added successfully!")
+        messagebox.showinfo("Success", "Task added successfully!")
 
         # Clear the form
 

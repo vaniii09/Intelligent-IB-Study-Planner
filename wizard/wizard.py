@@ -98,22 +98,22 @@ class SetupWizard:
                 self.selected_subjects.append(subject)
                 self.selected_levels[subject] = data["level"].get()
 
-        print("Subjects:", self.selected_subjects)
-        print("Levels:", self.selected_levels)
+
+# AI assistance: ChatGPT helped identify the setup saving-order
+# issue and suggest a possible correction.
+# I implemented and tested the final solution.
 
     def finish_setup(self):
         try:
+           # Save availability
+            save_availability(
+                self.available_hours
+            )
             # Save subjects
             save_subjects(
                 self.selected_subjects,
                 self.selected_levels
             )
-
-            # Save availability
-            save_availability(
-                self.available_hours
-            )
-
         except ValueError as error:
             messagebox.showerror(
                 "Invalid Availability",
@@ -129,10 +129,6 @@ class SetupWizard:
             )
             print("Setup error:", error)
             return
-
-        print("\n---------- SETUP COMPLETE ----------")
-        print(self.selected_subjects)
-        print(self.selected_levels)
 
         if hasattr(self, "frame"):
             self.frame.destroy()
@@ -151,7 +147,7 @@ class SetupWizard:
 
         self.save_selected_subjects()
 
-        #valdate only after the final subject page
+        #validate only after the final subject page
         if self.current_step == len(self.groups):
             valid, message = validate_subject_selection(self)
             if not valid:
@@ -194,7 +190,7 @@ class SetupWizard:
             self.frame.pack(fill="both", expand=True)
         return
 
-        # -------------------------------------------------
+    # -------------------------------------------------
     # Previous Page
     # -------------------------------------------------
 

@@ -1,5 +1,7 @@
 import tkinter as tk
 
+from ui_scaling import scale, get_scale
+
 from database.database import (
     create_database,
     has_completed_setup,
@@ -7,7 +9,7 @@ from database.database import (
 )
 
 from wizard.wizard import SetupWizard
-from ui_scalling import scale
+from ui_scaling import scale
 
 # -------------------------------------------------
 # Create database

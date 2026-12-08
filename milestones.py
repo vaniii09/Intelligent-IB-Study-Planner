@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import date, timedelta
 
 
 MILESTONE_TEMPLATES = {
@@ -31,34 +31,25 @@ def generate_milestones(task_type):
 
     return MILESTONE_TEMPLATES.get(task_type, [])
 
+# AI assistance: ChatGPT helped me redesign milestone date generation to use calendar dates and avoid duplicate dates
+# when assignments have short deadlines. I implemented and
+# tested the final approach.
 def calculate_milestone_dates(deadline, milestone_count):
 
-    today = datetime.today()
+    today = date.today()
 
-    deadline = datetime.strptime(
-        deadline,
-        "%Y-%m-%d"
-    )
-
+    deadline = date.fromisoformat(deadline)
     total_days = (deadline - today).days
 
     if total_days <= 0:
         return []
-
-    spacing = total_days / milestone_count
-
+#generate no more milestones than days available
+    milestone_count = min(milestone_count, total_days)
     dates = []
-
     for i in range(milestone_count):
-
-        milestone_date = today + timedelta(
-            days=spacing * (i + 1)
-        )
-
-        dates.append(
-            milestone_date.strftime("%Y-%m-%d")
-        )
-
+        days_from_today = round(i + 1) * (total_days / milestone_count)
+        milestone_date = today + timedelta(days=days_from_today)
+        dates.append(milestone_date.strftime("%Y-%m-%d"))
     return dates
 
 from logic import calculate_priority
@@ -79,11 +70,17 @@ def generate_milestone_tasks(
         return []
 
     dates = calculate_milestone_dates(
-        deadline,
-        len(names)
+    deadline,
+    len(names)
     )
+    # AI assistance: ChatGPT helped identify and correct
+    # workload loss when fewer milestones are generated.
+    # Stop if no milestone dates are available
+    if not dates:
+        return []
 
-    milestone_hours = float(hours) / len(names)
+    # Divide the total workload between the milestones generated
+    milestone_hours = float(hours) / len(dates)
 
     tasks = []
 

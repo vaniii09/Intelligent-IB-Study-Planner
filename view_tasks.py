@@ -1,5 +1,3 @@
-
-from asyncio import all_tasks
 import tkinter as tk
 from tkinter import ttk, messagebox
 
@@ -561,8 +559,6 @@ def show_view_tasks(parent, app):
             hours = task["estimated_hours"]
             priority = task["priority"]
             completed = task["completed"]
-            completed_date = task["completed_date"]
-            archived = task["archived"]
 
             status = get_deadline_status(
                 deadline,

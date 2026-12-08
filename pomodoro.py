@@ -294,9 +294,7 @@ class PomodoroTimer:
 
         # Move immediately to the next phase
 
-        self.next_phase(
-            skipped=True
-        )
+        self.next_phase()
 
     # =========================================================
     # ACCURATE COUNTDOWN
@@ -344,10 +342,7 @@ class PomodoroTimer:
     # NEXT PHASE
     # =========================================================
 
-    def next_phase(
-        self,
-        skipped=False
-    ):
+    def next_phase( self):
 
         # -----------------------------------------------------
         # STUDY → BREAK

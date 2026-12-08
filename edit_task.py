@@ -207,14 +207,14 @@ def show_edit_task(parent, task_id, refresh_callback):
 
             hours = float(hours_input)
 
-            if not math.isfinite(hours) or hours <= 0:
+            if not math.isfinite(hours) or hours <= 0 or hours > 100:
                 raise ValueError
 
         except ValueError:
 
             messagebox.showerror(
                 "Invalid Hours",
-                "Estimated hours must be a positive number."
+                "Estimated hours must be greater than 0 and no more than 100."
             )
             return
 

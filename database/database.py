@@ -1,4 +1,3 @@
-from asyncio import tasks
 import sqlite3
 from datetime import datetime, timedelta
 
@@ -76,25 +75,39 @@ def create_database():
         completed INTEGER DEFAULT 0
     )
     """)
-    # -------------------------
+        # -------------------------
     # Database Migration
     # -------------------------
 
-    try:
+    cursor.execute("PRAGMA table_info(Tasks)")
+
+    columns = [
+        row["name"]
+        for row in cursor.fetchall()
+    ]
+
+    if "completed_date" not in columns:
         cursor.execute("""
             ALTER TABLE Tasks
             ADD COLUMN completed_date TEXT
         """)
-    except:
-        pass
 
-    try:
+    if "archived" not in columns:
         cursor.execute("""
             ALTER TABLE Tasks
             ADD COLUMN archived INTEGER DEFAULT 0
         """)
-    except:
-        pass
+
+    # AI assistance: ChatGPT helped me understand and implement
+    # database migrations for the task completion and archive
+    # fields, as well as linking milestone tasks to parent tasks.
+    # I adapted and tested the implementation.
+
+    if "parent_task_id" not in columns:
+        cursor.execute("""
+            ALTER TABLE Tasks
+            ADD COLUMN parent_task_id INTEGER
+        """)
     connection.commit()
     connection.close()
 
@@ -262,9 +275,11 @@ def load_availability():
 
     return data
 
-def save_task(title, subject, task_type, deadline, hours, priority):
+# AI assistance: ChatGPT helped me understand how to retrieve and return SQLite's automatically generated task ID.
+# I implemented and tested the modification.
+def save_task(title, subject, task_type, deadline, hours, priority, parent_task_id=None):
     """
-    Saves a task to the database.
+    Saves a task to the database and returns its task ID.
     """
 
     connection = get_connection()
@@ -279,9 +294,10 @@ def save_task(title, subject, task_type, deadline, hours, priority):
             task_type,
             deadline,
             estimated_hours,
-            priority
+            priority,
+            parent_task_id
         )
-        VALUES (?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
         """,
         (
             title,
@@ -289,13 +305,18 @@ def save_task(title, subject, task_type, deadline, hours, priority):
             task_type,
             deadline,
             float(hours),
-            priority
+            priority,
+            parent_task_id
         )
     )
+
+    # Retrieve the ID generated for the new task
+    task_id = cursor.lastrowid
 
     connection.commit()
     connection.close()
 
+    return task_id
 def load_tasks():
     """
     Returns every task saved in the database.
@@ -315,7 +336,8 @@ def load_tasks():
             priority,
             completed,
             completed_date,
-            archived
+            archived,
+            parent_task_id
         FROM Tasks
         ORDER BY deadline
     """)
@@ -347,6 +369,7 @@ def get_task(task_id):
             completed,
             completed_date,
             archived
+            parent_task_id
         FROM Tasks
         WHERE task_id = ?
         """,
@@ -368,7 +391,11 @@ def get_dashboard_statistics():
     cursor = connection.cursor()
 
     cursor.execute(
-    "SELECT COUNT(*) AS total FROM Tasks"
+        """
+        SELECT COUNT(*) AS total
+        FROM Tasks
+        WHERE archived = 0
+        """
     )
 
     total = cursor.fetchone()["total"]
@@ -377,7 +404,7 @@ def get_dashboard_statistics():
         """
         SELECT COUNT(*) AS completed
         FROM Tasks
-        WHERE completed = 1
+        WHERE completed = 1 AND archived = 0
         """
     )
     completed = cursor.fetchone()["completed"]
@@ -430,11 +457,9 @@ def delete_task(task_id):
     connection.commit()
     connection.close()
 
+# AI assistance: ChatGPT helped me modify the completion query so that completing a parent task also completes its milestones.
+# I implemented and tested the change.
 def mark_task_complete(task_id):
-    """
-    Marks a task as completed.
-    """
-
     connection = get_connection()
     cursor = connection.cursor()
 
@@ -443,12 +468,10 @@ def mark_task_complete(task_id):
     cursor.execute(
         """
         UPDATE Tasks
-        SET
-            completed = 1,
-            completed_date = ?
-        WHERE task_id = ?
+        SET completed = 1, completed_date = ?
+        WHERE task_id = ? OR parent_task_id = ?
         """,
-        (today, task_id)
+        (today, task_id, task_id)
     )
 
     connection.commit()
@@ -456,24 +479,27 @@ def mark_task_complete(task_id):
 
 def has_completed_setup():
     """
-    Returns True if the user has already completed setup.
+    Checks whether the initial setup information has been saved.
     """
 
     connection = get_connection()
     cursor = connection.cursor()
 
     cursor.execute(
-        """
-        SELECT COUNT(*)
-        FROM Subjects
-        """
+        "SELECT COUNT(*) AS total FROM Subjects"
     )
 
-    count = cursor.fetchone()[0]
+    subject_count = cursor.fetchone()["total"]
+
+    cursor.execute(
+        "SELECT COUNT(*) AS total FROM Availability"
+    )
+
+    availability_count = cursor.fetchone()["total"]
 
     connection.close()
 
-    return count > 0
+    return subject_count > 0 and availability_count == 7
 
 def update_task(task_id, title, subject, task_type, deadline, hours, priority):
     """
@@ -660,7 +686,7 @@ def search_tasks(search="", subject="All", status="All", sort="Priority"):
     elif sort == "Title":
 
         tasks.sort(
-            key=lambda task: task["title"]
+            key=lambda task: task["title"].lower()
         )
 
     elif sort == "Subject":

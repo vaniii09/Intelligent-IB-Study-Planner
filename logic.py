@@ -7,6 +7,8 @@ from database.database import (
     update_task_priority
 )
 
+# AI assistance: ChatGPT was used to identify limitations in the original priority calculation and discuss an alternative urgency formula.
+#  I selected the final approach and implemented and tested it.
 def calculate_priority(deadline, estimated_hours, level):
     """
     Calculates the priority score for a task.
@@ -14,28 +16,37 @@ def calculate_priority(deadline, estimated_hours, level):
     Higher score = higher priority.
     """
 
-    today = datetime.today()
+    # Get today's calendar date
+    today = datetime.today().date()
 
+    # Convert the deadline string into a date
     due_date = datetime.strptime(
         deadline,
         "%Y-%m-%d"
-    )
+    ).date()
 
+    # Calculate the number of calendar days remaining
     days_left = (due_date - today).days
 
-    if days_left <= 0:
-        days_left = 1
-
+    # Assign the subject weight
     if level == "HL":
         weight = 1.5
     else:
         weight = 1.0
 
+    # Calculate the urgency multiplier
+    if days_left < 0:
+        urgency_multiplier = 2
+    else:
+        urgency_multiplier = 1 / (days_left + 1)
+
+    # Calculate the final priority score
     priority = (
-        float(estimated_hours) * weight
-    ) / days_left
+        float(estimated_hours) * weight * urgency_multiplier
+    )
 
     return round(priority, 2)
+
 def refresh_task_priorities():
     """
     Recalculates and updates the priority of all pending tasks
@@ -66,12 +77,9 @@ def refresh_task_priorities():
         except (ValueError, TypeError):
             continue
 
-from database.database import (
-    load_tasks,
-    load_availability,
-    get_subject_level,
-    update_task_priority
-)
+# AI assistance: ChatGPT was used to help identify scheduling
+# issues and discuss possible improvements to the allocation logic.
+# I implemented, adapted and tested the final changes.
 
 def generate_study_plan():
     """
@@ -95,6 +103,13 @@ def generate_study_plan():
     # -------------------------------------------------
     # Identify pending tasks
     # -------------------------------------------------
+    # ChatGPT helped me design a filter that prevents parent tasks from being scheduled alongside their associated milestones.
+    # Identify parent tasks that have milestones
+    parent_task_ids = {
+        task["parent_task_id"]
+        for task in tasks
+        if task["parent_task_id"] is not None
+    }
 
     pending = []
 
@@ -103,20 +118,14 @@ def generate_study_plan():
         completed = task["completed"]
         archived = task["archived"]
 
-        if not completed and not archived:
+        # Exclude parent tasks because their milestones
+        # represent the actual work to be scheduled
+        if (
+            not completed
+            and not archived
+            and task["task_id"] not in parent_task_ids
+        ):
             pending.append(task)
-
-    if not pending:
-        return {}, []
-
-    # -------------------------------------------------
-    # Sort tasks by priority (highest first)
-    # -------------------------------------------------
-
-    pending.sort(
-        key=lambda task: task["priority"] if task["priority"] is not None else 0,
-        reverse=True
-    )
 
     # -------------------------------------------------
     # Validate tasks and convert deadlines
@@ -156,6 +165,20 @@ def generate_study_plan():
 
     if not valid_tasks:
         return {}, unscheduled
+    # -------------------------------------------------
+    # Sort tasks by deadline, then priority
+    # -------------------------------------------------
+
+    valid_tasks.sort(
+        key=lambda item: (
+            item[1],
+            -(
+                float(item[0]["priority"])
+                if item[0]["priority"] is not None
+                else 0
+            )
+        )
+    )
 
     # -------------------------------------------------
     # Determine calendar end date
@@ -234,8 +257,8 @@ def generate_study_plan():
             hours_needed / MAX_SESSION_HOURS
         )
 
-        # Divide the task into approximately equal sessions
-        session_length = hours_needed / session_count
+        # Each session can last upto 1.5 hours
+        session_length = MAX_SESSION_HOURS
 
         # Use the first 80% of available days as the
         # preferred scheduling period, leaving a buffer
@@ -275,7 +298,7 @@ def generate_study_plan():
             candidate_dates = [
                 day for day in planning_dates
                 if day not in scheduled_dates
-                and daily_capacity[day] > 0
+                and daily_capacity[day] >= session_length
             ]
 
             if not candidate_dates:
@@ -316,38 +339,35 @@ def generate_study_plan():
         # -------------------------------------------------
 
         if remaining > 0:
-
-            for scheduled_date in eligible_dates:
-
-                if remaining <= 0:
-                    break
-
-                if scheduled_date in scheduled_dates:
-                    continue
-
-                available = daily_capacity[scheduled_date]
-
-                if available <= 0:
-                    continue
-
-                hours_today = min(
-                    MAX_SESSION_HOURS,
-                    available,
-                    remaining
-                )
-
-                study_plan[scheduled_date].append(
-                    (
-                        task_name,
-                        subject,
-                        hours_today
-                    )
-                )
-
-                daily_capacity[scheduled_date] -= hours_today
-                remaining -= hours_today
-
-                scheduled_dates.add(scheduled_date)
+            while remaining >0:
+                    progress_made = False
+                    for scheduled_date in eligible_dates:
+                        if remaining <= 0:
+                            break
+                        available = daily_capacity[scheduled_date]
+                        if available <= 0:
+                            continue
+                        # Allocate the remaining hours to the available date
+                        hours_today = min(
+                            MAX_SESSION_HOURS,
+                            remaining,
+                            available
+                        )
+                        if hours_today > 0:
+                            study_plan[scheduled_date].append(
+                                (
+                                    task_name,
+                                    subject,
+                                    hours_today
+                                )
+                            )
+                            daily_capacity[scheduled_date] -= hours_today
+                            remaining -= hours_today
+                            scheduled_dates.add(scheduled_date)
+                            progress_made = True
+                        #Stop if no progress is made to avoid infinite loop
+                    if not progress_made:
+                        break
 
         # -------------------------------------------------
         # Record unscheduled hours
@@ -363,7 +383,6 @@ def generate_study_plan():
                     deadline_date.strftime("%Y-%m-%d")
                 )
             )
-
     return study_plan, unscheduled
 
 def get_weekly_hours():
