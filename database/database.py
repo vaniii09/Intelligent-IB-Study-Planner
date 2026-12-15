@@ -368,7 +368,7 @@ def get_task(task_id):
             priority,
             completed,
             completed_date,
-            archived
+            archived,
             parent_task_id
         FROM Tasks
         WHERE task_id = ?
@@ -457,14 +457,24 @@ def delete_task(task_id):
     connection.commit()
     connection.close()
 
-# AI assistance: ChatGPT helped me modify the completion query so that completing a parent task also completes its milestones.
-# I implemented and tested the change.
+# AI assistance: ChatGPT helped me implement completion checks
+# so completing a parent task completes its milestones, and
+# completing all milestones automatically completes the parent.
 def mark_task_complete(task_id):
     connection = get_connection()
     cursor = connection.cursor()
 
     today = datetime.now().strftime("%Y-%m-%d")
 
+    # NEW: Checks whether the selected task has a parent
+    cursor.execute(
+        "SELECT parent_task_id FROM Tasks WHERE task_id = ?",
+        (task_id,)
+    )
+    task = cursor.fetchone()
+    parent_task_id = task["parent_task_id"]
+
+    # EXISTING: Complete the selected task and its child milestones
     cursor.execute(
         """
         UPDATE Tasks
@@ -473,6 +483,30 @@ def mark_task_complete(task_id):
         """,
         (today, task_id, task_id)
     )
+
+    # NEW: Checks whether all milestones belonging to the parent are complete
+    if parent_task_id is not None:
+        cursor.execute(
+            """
+            SELECT COUNT(*) AS incomplete_count
+            FROM Tasks
+            WHERE parent_task_id = ? AND completed = 0
+            """,
+            (parent_task_id,)
+        )
+
+        incomplete_count = cursor.fetchone()["incomplete_count"]
+
+        # NEW: Complete the parent if no milestones remain
+        if incomplete_count == 0:
+            cursor.execute(
+                """
+                UPDATE Tasks
+                SET completed = 1, completed_date = ?
+                WHERE task_id = ?
+                """,
+                (today, parent_task_id)
+            )
 
     connection.commit()
     connection.close()

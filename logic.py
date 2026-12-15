@@ -8,7 +8,7 @@ from database.database import (
 )
 
 # AI assistance: ChatGPT was used to identify limitations in the original priority calculation and discuss an alternative urgency formula.
-#  I selected the final approach and implemented and tested it.
+# I selected the final approach and implemented and tested it.
 def calculate_priority(deadline, estimated_hours, level):
     """
     Calculates the priority score for a task.
@@ -71,15 +71,17 @@ def refresh_task_priorities():
             level = get_subject_level(task["subject"])
 
             new_priority = calculate_priority(deadline, hours, level)
-            
+
             update_task_priority(task_id, new_priority)
 
         except (ValueError, TypeError):
             continue
 
-# AI assistance: ChatGPT was used to help identify scheduling
-# issues and discuss possible improvements to the allocation logic.
-# I implemented, adapted and tested the final changes.
+# AI assistance: ChatGPT was used to identify scheduling issues
+# and suggest improvements to the allocation logic, including
+# using the first 80% of available days as the preferred
+# scheduling period and filtering parent tasks with milestones.
+# I implemented and adapted these changes and tested the function.
 
 def generate_study_plan():
     """
@@ -89,8 +91,10 @@ def generate_study_plan():
     Tasks are allocated according to priority, using
     the user's weekly availability.
 
-    Each task is limited to 1.5 hours per day.
-    Larger tasks are distributed across multiple days.
+    Each individual study session is limited to 1.5 hours.
+    Tasks can have multiple sessions on the same day,
+    provided the user's total daily availability is not exceeded.
+    Unscheduled workload is recorded separately.
     """
 
     # Refresh priorities using the current date
@@ -161,7 +165,7 @@ def generate_study_plan():
 
             unscheduled.append(
                 (task_name, subject, task["estimated_hours"], deadline)
-            )
+                )
 
     if not valid_tasks:
         return {}, unscheduled
@@ -257,11 +261,8 @@ def generate_study_plan():
             hours_needed / MAX_SESSION_HOURS
         )
 
-        # Each session can last upto 1.5 hours
-        session_length = MAX_SESSION_HOURS
-
         # Use the first 80% of available days as the
-        # preferred scheduling period, leaving a buffer
+        # preferred scheduling period
         planning_days = max(
             session_count,
             math.ceil(len(eligible_dates) * 0.8)
@@ -284,11 +285,11 @@ def generate_study_plan():
                 for i in range(session_count)
             ]
 
-        scheduled_dates = set()
-
         # -------------------------------------------------
         # Schedule the initial sessions
         # -------------------------------------------------
+
+        initial_session_dates = set()
 
         for target_index in target_indices:
 
@@ -297,8 +298,8 @@ def generate_study_plan():
 
             candidate_dates = [
                 day for day in planning_dates
-                if day not in scheduled_dates
-                and daily_capacity[day] >= session_length
+                if daily_capacity[day] >= MAX_SESSION_HOURS
+                and day not in initial_session_dates
             ]
 
             if not candidate_dates:
@@ -313,7 +314,6 @@ def generate_study_plan():
             )
 
             hours_today = min(
-                session_length,
                 MAX_SESSION_HOURS,
                 daily_capacity[scheduled_date],
                 remaining
@@ -332,42 +332,49 @@ def generate_study_plan():
                 daily_capacity[scheduled_date] -= hours_today
                 remaining -= hours_today
 
-                scheduled_dates.add(scheduled_date)
+                initial_session_dates.add(scheduled_date)
 
         # -------------------------------------------------
         # Allocate any remaining hours
         # -------------------------------------------------
 
         if remaining > 0:
-            while remaining >0:
-                    progress_made = False
-                    for scheduled_date in eligible_dates:
-                        if remaining <= 0:
-                            break
-                        available = daily_capacity[scheduled_date]
-                        if available <= 0:
-                            continue
-                        # Allocate the remaining hours to the available date
-                        hours_today = min(
-                            MAX_SESSION_HOURS,
-                            remaining,
-                            available
-                        )
-                        if hours_today > 0:
-                            study_plan[scheduled_date].append(
-                                (
-                                    task_name,
-                                    subject,
-                                    hours_today
-                                )
-                            )
-                            daily_capacity[scheduled_date] -= hours_today
-                            remaining -= hours_today
-                            scheduled_dates.add(scheduled_date)
-                            progress_made = True
-                        #Stop if no progress is made to avoid infinite loop
-                    if not progress_made:
+
+            while remaining > 0:
+
+                progress_made = False
+
+                for scheduled_date in eligible_dates:
+
+                    if remaining <= 0:
                         break
+
+                    available = daily_capacity[scheduled_date]
+
+                    # Maximum 1.5 hours per individual session
+                    hours_today = min(
+                        MAX_SESSION_HOURS,
+                        available,
+                        remaining
+                    )
+
+                    if hours_today > 0:
+
+                        study_plan[scheduled_date].append(
+                            (
+                                task_name,
+                                subject,
+                                hours_today
+                            )
+                        )
+
+                        daily_capacity[scheduled_date] -= hours_today
+                        remaining -= hours_today
+
+                        progress_made = True
+
+                if not progress_made:
+                    break
 
         # -------------------------------------------------
         # Record unscheduled hours
@@ -382,8 +389,9 @@ def generate_study_plan():
                     round(remaining, 2),
                     deadline_date.strftime("%Y-%m-%d")
                 )
-            )
+            )    
     return study_plan, unscheduled
+
 
 def get_weekly_hours():
     """
@@ -408,7 +416,10 @@ def get_deadline_status(deadline, completed):
         return "completed"
 
     today = datetime.today().date()
-    deadline = datetime.strptime(deadline, "%Y-%m-%d").date()
+    deadline = datetime.strptime(
+        deadline,
+        "%Y-%m-%d"
+    ).date()
 
     days = (deadline - today).days
 
@@ -426,9 +437,12 @@ def get_deadline_status(deadline, completed):
 
     else:
         return "normal"
+
+
 # ==========================================
 # Priority Label
 # ==========================================
+
 def get_priority_label(priority):
 
     if priority is None:
